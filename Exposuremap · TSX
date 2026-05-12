@@ -1,0 +1,215 @@
+import { useState } from "react";
+
+type RiskLevel = "high" | "watch" | "safe";
+
+interface Analysis {
+  id: string;
+  role_name: string;
+  risk_level: RiskLevel;
+  exposure_today: number;
+  exposure_18m: number;
+}
+
+interface Props {
+  companyName: string;
+  analyses: Analysis[];
+  isPro: boolean;
+  onRoleClick: (id: string) => void;
+  onUpgrade: () => void;
+}
+
+const RISK_CONFIG: Record<RiskLevel, { label: string; bar: string; badge: string; text: string }> = {
+  high: {
+    label: "High risk",
+    bar: "bg-red-400",
+    badge: "bg-red-50 text-red-600",
+    text: "text-red-600",
+  },
+  watch: {
+    label: "Watch",
+    bar: "bg-amber-400",
+    badge: "bg-amber-50 text-amber-700",
+    text: "text-amber-700",
+  },
+  safe: {
+    label: "Safe",
+    bar: "bg-green-400",
+    badge: "bg-green-50 text-green-700",
+    text: "text-green-700",
+  },
+};
+
+function RoleRow({
+  analysis,
+  isPro,
+  onClick,
+}: {
+  analysis: Analysis;
+  isPro: boolean;
+  onClick: () => void;
+}) {
+  const cfg = RISK_CONFIG[analysis.risk_level];
+
+  return (
+    <button
+      onClick={onClick}
+      className="w-full text-left border border-gray-100 rounded-xl p-4 mb-3
+        hover:border-gray-300 hover:bg-gray-50 transition group"
+    >
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-sm font-medium text-gray-900">{analysis.role_name}</span>
+        <div className="flex items-center gap-2">
+          <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${cfg.badge}`}>
+            {cfg.label}
+          </span>
+          <svg className="w-3.5 h-3.5 text-gray-300 group-hover:text-gray-500 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+          </svg>
+        </div>
+      </div>
+
+      {/* Bars */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-gray-400 w-20 shrink-0">Today</span>
+          <div className="flex-1 h-1.5 bg-gray-100 rounded-full">
+            <div
+              className={`h-1.5 rounded-full ${cfg.bar} opacity-60 transition-all`}
+              style={{ width: `${analysis.exposure_today}%` }}
+            />
+          </div>
+          <span className={`text-xs font-medium w-8 text-right ${cfg.text}`}>
+            {analysis.exposure_today}%
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-gray-400 w-20 shrink-0">18 months</span>
+          <div className="flex-1 h-1.5 bg-gray-100 rounded-full">
+            <div
+              className={`h-1.5 rounded-full ${cfg.bar} transition-all`}
+              style={{ width: `${analysis.exposure_18m}%` }}
+            />
+          </div>
+          <span className={`text-xs font-medium w-8 text-right ${cfg.text}`}>
+            {analysis.exposure_18m}%
+          </span>
+        </div>
+      </div>
+
+      {!isPro && (
+        <div className="flex items-center gap-1 mt-3 pt-3 border-t border-gray-100">
+          <svg className="w-3 h-3 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+          <span className="text-xs text-gray-400">Full analysis + recommendations — Pro</span>
+        </div>
+      )}
+    </button>
+  );
+}
+
+export default function ExposureMap({
+  companyName,
+  analyses,
+  isPro,
+  onRoleClick,
+  onUpgrade,
+}: Props) {
+  const high = analyses.filter((a) => a.risk_level === "high").length;
+  const watch = analyses.filter((a) => a.risk_level === "watch").length;
+  const safe = analyses.filter((a) => a.risk_level === "safe").length;
+
+  const sorted = [...analyses].sort((a, b) => b.exposure_18m - a.exposure_18m);
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      {/* Nav */}
+      <nav className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <span className="text-sm font-medium text-gray-900">new horizons</span>
+        <span className="text-xs text-gray-400">
+          {companyName} · {analyses.length} roles analysed
+        </span>
+      </nav>
+
+      {/* Content */}
+      <div className="flex-1 flex items-start justify-center px-4 pt-10 pb-20">
+        <div className="w-full max-w-lg">
+
+          <h1 className="text-xl font-medium text-gray-900 mb-1">
+            Your organisation's AI exposure map
+          </h1>
+          <p className="text-sm text-gray-500 mb-6">
+            How much of each role AI can replace — today and in 18 months.
+          </p>
+
+          {/* Summary metrics */}
+          <div className="grid grid-cols-3 gap-3 mb-8">
+            <div className="bg-red-50 rounded-xl p-4">
+              <p className="text-xs text-red-400 mb-1">High risk</p>
+              <p className="text-2xl font-medium text-red-600">{high}</p>
+            </div>
+            <div className="bg-amber-50 rounded-xl p-4">
+              <p className="text-xs text-amber-500 mb-1">Watch</p>
+              <p className="text-2xl font-medium text-amber-700">{watch}</p>
+            </div>
+            <div className="bg-green-50 rounded-xl p-4">
+              <p className="text-xs text-green-500 mb-1">Future-safe</p>
+              <p className="text-2xl font-medium text-green-700">{safe}</p>
+            </div>
+          </div>
+
+          <div className="border-t border-gray-100 mb-6" />
+
+          {/* Role rows */}
+          {sorted.map((a) => (
+            <RoleRow
+              key={a.id}
+              analysis={a}
+              isPro={isPro}
+              onClick={() => onRoleClick(a.id)}
+            />
+          ))}
+
+          {/* Pro upgrade CTA for free users */}
+          {!isPro && (
+            <div className="border border-gray-200 rounded-xl p-5 mt-4 text-center">
+              <svg className="w-5 h-5 text-gray-400 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+              </svg>
+              <p className="text-sm font-medium text-gray-900 mb-1">
+                See exactly what to do about this
+              </p>
+              <p className="text-xs text-gray-500 mb-4">
+                Full breakdown per role — what AI already does, what stays human, and a specific recommendation for your company.
+              </p>
+              <button
+                onClick={onUpgrade}
+                className="px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium
+                  hover:bg-gray-800 active:scale-95 transition"
+              >
+                Upgrade to Pro — ₹999/month
+              </button>
+            </div>
+          )}
+
+          {/* Actions */}
+          <div className="flex gap-3 mt-6">
+            <button className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 transition">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+              </svg>
+              Download report
+            </button>
+            <button className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 transition">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+              </svg>
+              Share
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
