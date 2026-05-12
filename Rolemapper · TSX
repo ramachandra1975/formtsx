@@ -1,0 +1,259 @@
+import { useState } from "react";
+
+interface Role {
+  id: string;
+  role_name: string;
+  tasks: string[];
+}
+
+interface Props {
+  companyName: string;
+  onAnalyse: (roles: Role[]) => void;
+  onBack: () => void;
+}
+
+function generateId() {
+  return Math.random().toString(36).slice(2);
+}
+
+function RoleCard({
+  role,
+  onUpdate,
+  onDelete,
+}: {
+  role: Role;
+  onUpdate: (r: Role) => void;
+  onDelete: () => void;
+}) {
+  const [taskInput, setTaskInput] = useState("");
+
+  function addTask() {
+    const t = taskInput.trim();
+    if (!t || role.tasks.length >= 8) return;
+    onUpdate({ ...role, tasks: [...role.tasks, t] });
+    setTaskInput("");
+  }
+
+  function removeTask(i: number) {
+    onUpdate({ ...role, tasks: role.tasks.filter((_, idx) => idx !== i) });
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addTask();
+    }
+  }
+
+  return (
+    <div className="border border-gray-200 rounded-xl p-4 mb-4 bg-white">
+      {/* Role name */}
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <input
+          value={role.role_name}
+          onChange={(e) => onUpdate({ ...role, role_name: e.target.value })}
+          placeholder="Role title (e.g. Accounts executive)"
+          className="flex-1 text-sm font-medium text-gray-900 border-none outline-none bg-transparent placeholder-gray-400"
+        />
+        <button
+          onClick={onDelete}
+          className="text-gray-300 hover:text-red-400 transition mt-0.5"
+          aria-label="Remove role"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Tasks */}
+      {role.tasks.length > 0 && (
+        <ul className="mb-3 space-y-1.5">
+          {role.tasks.map((task, i) => (
+            <li key={i} className="flex items-start gap-2 group">
+              <span className="text-gray-300 mt-0.5 text-xs">·</span>
+              <span className="flex-1 text-xs text-gray-600 leading-relaxed">{task}</span>
+              <button
+                onClick={() => removeTask(i)}
+                className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition"
+                aria-label="Remove task"
+              >
+                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Add task input */}
+      {role.tasks.length < 8 && (
+        <div className="flex gap-2">
+          <input
+            value={taskInput}
+            onChange={(e) => setTaskInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              role.tasks.length === 0
+                ? "What does this person do every day? (press Enter to add)"
+                : "Add another task..."
+            }
+            className="flex-1 text-xs text-gray-700 border border-gray-200 rounded-lg px-3 py-2 bg-gray-50
+              outline-none focus:border-gray-400 focus:bg-white placeholder-gray-400 transition"
+          />
+          <button
+            onClick={addTask}
+            disabled={!taskInput.trim()}
+            className="px-3 py-2 rounded-lg border border-gray-200 text-gray-500 text-xs
+              hover:bg-gray-50 disabled:opacity-30 transition"
+          >
+            Add
+          </button>
+        </div>
+      )}
+
+      {role.tasks.length >= 8 && (
+        <p className="text-xs text-gray-400">Maximum 8 tasks per role</p>
+      )}
+
+      <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+        <span className="text-xs text-gray-400">
+          {role.tasks.length} task{role.tasks.length !== 1 ? "s" : ""} added
+        </span>
+        {role.tasks.length === 0 && (
+          <span className="text-xs text-amber-500">Add at least one task</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function RoleMapper({ companyName, onAnalyse, onBack }: Props) {
+  const [roles, setRoles] = useState<Role[]>([
+    { id: generateId(), role_name: "", tasks: [] },
+  ]);
+  const [analysing, setAnalysing] = useState(false);
+
+  function addRole() {
+    if (roles.length >= 15) return;
+    setRoles([...roles, { id: generateId(), role_name: "", tasks: [] }]);
+  }
+
+  function updateRole(id: string, updated: Role) {
+    setRoles(roles.map((r) => (r.id === id ? updated : r)));
+  }
+
+  function deleteRole(id: string) {
+    if (roles.length === 1) return;
+    setRoles(roles.filter((r) => r.id !== id));
+  }
+
+  const validRoles = roles.filter((r) => r.role_name.trim() && r.tasks.length > 0);
+  const canAnalyse = validRoles.length > 0;
+
+  async function handleAnalyse() {
+    if (!canAnalyse) return;
+    setAnalysing(true);
+    await new Promise((r) => setTimeout(r, 800));
+    onAnalyse(validRoles);
+  }
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      {/* Nav */}
+      <nav className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <button onClick={onBack} className="text-gray-400 hover:text-gray-600 transition">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+            </svg>
+          </button>
+          <span className="text-sm font-medium text-gray-900">
+            new horizons{" "}
+            <span className="text-gray-400 font-normal">/ roles</span>
+          </span>
+        </div>
+        <span className="text-xs text-gray-400">Step 2 of 3</span>
+      </nav>
+
+      {/* Progress */}
+      <div className="h-0.5 bg-gray-100">
+        <div className="h-0.5 bg-gray-900 transition-all" style={{ width: "66%" }} />
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 flex items-start justify-center px-4 pt-10 pb-24">
+        <div className="w-full max-w-lg">
+          <h1 className="text-xl font-medium text-gray-900 mb-1">
+            What roles exist in{" "}
+            <span className="text-gray-500">{companyName || "your company"}</span>?
+          </h1>
+          <p className="text-sm text-gray-500 mb-6">
+            For each role, describe what that person does every day. Plain language is fine — no jargon needed.
+          </p>
+
+          {roles.map((role) => (
+            <RoleCard
+              key={role.id}
+              role={role}
+              onUpdate={(updated) => updateRole(role.id, updated)}
+              onDelete={() => deleteRole(role.id)}
+            />
+          ))}
+
+          {/* Add role button */}
+          {roles.length < 15 && (
+            <button
+              onClick={addRole}
+              className="w-full border border-dashed border-gray-200 rounded-xl py-4 text-sm text-gray-400
+                hover:border-gray-300 hover:text-gray-500 hover:bg-gray-50 transition mb-6 flex items-center justify-center gap-2"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
+              Add another role
+            </button>
+          )}
+
+          {/* Analyse CTA */}
+          <div className="border-t border-gray-100 pt-5">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs text-gray-400">
+                {validRoles.length} role{validRoles.length !== 1 ? "s" : ""} ready to analyse
+              </span>
+              {!canAnalyse && (
+                <span className="text-xs text-amber-500">
+                  Add at least one complete role
+                </span>
+              )}
+            </div>
+
+            <button
+              onClick={handleAnalyse}
+              disabled={!canAnalyse || analysing}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium
+                hover:bg-gray-800 active:scale-95 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {analysing ? (
+                <>
+                  <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
+                  </svg>
+                  Analysing your organisation...
+                </>
+              ) : (
+                <>Analyse my organisation <span aria-hidden>→</span></>
+              )}
+            </button>
+
+            <p className="text-xs text-gray-400 mt-3">
+              The AI will analyse each role and return within 30–60 seconds.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
