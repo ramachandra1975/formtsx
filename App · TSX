@@ -1,0 +1,554 @@
+import { useState } from "react";
+
+// ── Types ──────────────────────────────────────────────────────────────────
+
+type RiskLevel = "high" | "watch" | "safe";
+type Screen = "onboard" | "roles" | "results" | "deepdive";
+
+interface CompanyData {
+  name: string;
+  industry: string;
+  employee_count: string;
+  founder_role: string;
+}
+
+interface Role {
+  id: string;
+  role_name: string;
+  tasks: string[];
+}
+
+interface Analysis {
+  id: string;
+  role_name: string;
+  risk_level: RiskLevel;
+  exposure_today: number;
+  exposure_18m: number;
+  ai_can_do: string[];
+  stays_human: string[];
+  recommendation: string;
+}
+
+// ── Mock analysis generator (replace with real Claude API call) ────────────
+
+const MOCK_ANALYSES: Record<string, Omit<Analysis, "id" | "role_name">> = {
+  default_high: {
+    risk_level: "high",
+    exposure_today: 68,
+    exposure_18m: 89,
+    ai_can_do: [
+      "Invoice matching and 3-way reconciliation",
+      "GST data compilation and GSTR filing",
+      "Payment scheduling and vendor reminders",
+      "Purchase order generation from requisitions",
+    ],
+    stays_human: [
+      "Vendor dispute resolution and negotiation",
+      "Signing off on period-end accounts",
+      "Handling audit queries and exceptions",
+    ],
+    recommendation:
+      "Don't hire another person in this role. Upskill the current person into a finance controller — focused on judgement calls, exceptions, and auditor relationships. Automate the routine tasks they currently spend 70% of their time on.",
+  },
+  default_watch: {
+    risk_level: "watch",
+    exposure_today: 35,
+    exposure_18m: 55,
+    ai_can_do: [
+      "Shift scheduling and attendance tracking",
+      "Quality defect reporting and flagging",
+      "Material consumption logging",
+    ],
+    stays_human: [
+      "On-floor problem solving and safety decisions",
+      "Training and mentoring new workers",
+      "Coordinating responses to unexpected breakdowns",
+      "Judgement calls on quality acceptance",
+    ],
+    recommendation:
+      "This role is safe for now but will shift significantly in 18 months. Begin documenting the tacit knowledge this person holds — the things they do instinctively that are hard to transfer. Start cross-training at least one other person in their methods.",
+  },
+  default_safe: {
+    risk_level: "safe",
+    exposure_today: 18,
+    exposure_18m: 27,
+    ai_can_do: [
+      "Fault detection pattern analysis from sensor data",
+      "Maintenance schedule generation",
+    ],
+    stays_human: [
+      "Physical inspection and hands-on diagnosis",
+      "Improvising fixes under time pressure",
+      "Vendor and parts relationship management",
+      "Safety sign-off on repaired equipment",
+      "Training junior engineers",
+    ],
+    recommendation:
+      "This role is genuinely future-safe. The physical, judgement-heavy, and relationship-intensive nature of the work protects it. Invest in this person — they will become more valuable, not less, as AI handles peripheral tasks and frees them for higher-complexity work.",
+  },
+};
+
+function generateAnalysis(role: Role, index: number): Analysis {
+  const keys = ["default_high", "default_watch", "default_safe", "default_watch", "default_high"];
+  const key = keys[index % keys.length];
+  const base = MOCK_ANALYSES[key];
+
+  const variance = (Math.random() * 10 - 5) | 0;
+
+  return {
+    id: role.id,
+    role_name: role.role_name,
+    ...base,
+    exposure_today: Math.min(99, Math.max(5, base.exposure_today + variance)),
+    exposure_18m: Math.min(99, Math.max(10, base.exposure_18m + variance)),
+  };
+}
+
+// ── Shared components ──────────────────────────────────────────────────────
+
+function NavBar({ title, sub, step, onBack }: { title: string; sub?: string; step?: string; onBack?: () => void }) {
+  return (
+    <>
+      <nav className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          {onBack && (
+            <button onClick={onBack} className="text-gray-400 hover:text-gray-600 transition">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+              </svg>
+            </button>
+          )}
+          <span className="text-sm font-medium text-gray-900">
+            new horizons{" "}
+            {sub && <span className="text-gray-400 font-normal">/ {sub}</span>}
+          </span>
+        </div>
+        {step && <span className="text-xs text-gray-400">{step}</span>}
+      </nav>
+      {step && (
+        <div className="h-0.5 bg-gray-100">
+          <div
+            className="h-0.5 bg-gray-900 transition-all duration-500"
+            style={{ width: step === "Step 1 of 3" ? "33%" : step === "Step 2 of 3" ? "66%" : "100%" }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+const RISK_CFG: Record<RiskLevel, { label: string; badge: string; bar: string; text: string; bg: string }> = {
+  high: { label: "High risk", badge: "bg-red-50 text-red-600", bar: "bg-red-400", text: "text-red-600", bg: "bg-red-50" },
+  watch: { label: "Watch", badge: "bg-amber-50 text-amber-700", bar: "bg-amber-400", text: "text-amber-700", bg: "bg-amber-50" },
+  safe: { label: "Safe", badge: "bg-green-50 text-green-700", bar: "bg-green-400", text: "text-green-700", bg: "bg-green-50" },
+};
+
+// ── Screen 1: Company onboarding ───────────────────────────────────────────
+
+function OnboardScreen({ onDone }: { onDone: (d: CompanyData) => void }) {
+  const [form, setForm] = useState<CompanyData>({ name: "", industry: "", employee_count: "", founder_role: "" });
+  const [errors, setErrors] = useState<Partial<CompanyData>>({});
+  const [saving, setSaving] = useState(false);
+
+  const INDUSTRIES = ["Manufacturing", "Services", "Retail", "Logistics", "Technology", "Healthcare", "Education", "Finance", "Construction", "Other"];
+
+  function validate() {
+    const e: Partial<CompanyData> = {};
+    if (!form.name.trim()) e.name = "Required";
+    if (!form.industry) e.industry = "Required";
+    if (!form.employee_count || Number(form.employee_count) < 1) e.employee_count = "Enter a valid number";
+    if (!form.founder_role.trim()) e.founder_role = "Required";
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  }
+
+  async function submit() {
+    if (!validate()) return;
+    setSaving(true);
+    await new Promise(r => setTimeout(r, 700));
+    onDone(form);
+  }
+
+  const inp = "w-full px-3 py-2.5 text-sm rounded-lg border bg-gray-50 text-gray-900 outline-none transition focus:bg-white focus:border-gray-400 border-gray-200";
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      <NavBar title="new horizons" sub="setup" step="Step 1 of 3" />
+      <div className="flex-1 flex items-start justify-center px-4 pt-12 pb-20">
+        <div className="w-full max-w-md">
+          <h1 className="text-xl font-medium text-gray-900 mb-1">Tell us about your company</h1>
+          <p className="text-sm text-gray-500 mb-8">Takes 5 minutes. No technical knowledge needed.</p>
+
+          {(["name", "employee_count", "founder_role"] as const).map(k => (
+            <div key={k} className="mb-4">
+              <label className="block text-xs text-gray-500 mb-1.5 capitalize">
+                {k === "employee_count" ? "Number of employees" : k === "founder_role" ? "Your role" : "Company name"}
+              </label>
+              <input
+                type={k === "employee_count" ? "number" : "text"}
+                value={form[k]}
+                placeholder={k === "name" ? "Meridian Manufacturing Pvt Ltd" : k === "employee_count" ? "47" : "Founder / Managing Director"}
+                onChange={e => setForm({ ...form, [k]: e.target.value })}
+                className={`${inp} ${errors[k] ? "border-red-300 bg-red-50" : ""}`}
+              />
+              {errors[k] && <p className="text-xs text-red-500 mt-1">{errors[k]}</p>}
+            </div>
+          ))}
+
+          <div className="mb-6">
+            <label className="block text-xs text-gray-500 mb-1.5">Industry</label>
+            <select
+              value={form.industry}
+              onChange={e => setForm({ ...form, industry: e.target.value })}
+              className={`${inp} ${errors.industry ? "border-red-300 bg-red-50" : ""}`}
+            >
+              <option value="">Select industry</option>
+              {INDUSTRIES.map(i => <option key={i} value={i.toLowerCase()}>{i}</option>)}
+            </select>
+            {errors.industry && <p className="text-xs text-red-500 mt-1">{errors.industry}</p>}
+          </div>
+
+          <div className="flex gap-3">
+            <button onClick={submit} disabled={saving}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 active:scale-95 transition disabled:opacity-50">
+              {saving ? "Saving..." : "Continue →"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Screen 2: Role mapper ──────────────────────────────────────────────────
+
+function RoleMapScreen({ company, onDone, onBack }: { company: CompanyData; onDone: (r: Role[]) => void; onBack: () => void }) {
+  const [roles, setRoles] = useState<Role[]>([{ id: "r1", role_name: "", tasks: [] }]);
+  const [taskInputs, setTaskInputs] = useState<Record<string, string>>({});
+  const [analysing, setAnalysing] = useState(false);
+
+  function addRole() { setRoles(r => [...r, { id: `r${Date.now()}`, role_name: "", tasks: [] }]); }
+  function updateName(id: string, v: string) { setRoles(r => r.map(x => x.id === id ? { ...x, role_name: v } : x)); }
+  function addTask(id: string) {
+    const t = (taskInputs[id] || "").trim();
+    if (!t) return;
+    setRoles(r => r.map(x => x.id === id ? { ...x, tasks: [...x.tasks, t] } : x));
+    setTaskInputs(ti => ({ ...ti, [id]: "" }));
+  }
+  function removeTask(roleId: string, i: number) { setRoles(r => r.map(x => x.id === roleId ? { ...x, tasks: x.tasks.filter((_, idx) => idx !== i) } : x)); }
+  function deleteRole(id: string) { if (roles.length > 1) setRoles(r => r.filter(x => x.id !== id)); }
+
+  const valid = roles.filter(r => r.role_name.trim() && r.tasks.length > 0);
+
+  async function analyse() {
+    if (!valid.length) return;
+    setAnalysing(true);
+    await new Promise(r => setTimeout(r, 1200));
+    onDone(valid);
+  }
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      <NavBar title="new horizons" sub="roles" step="Step 2 of 3" onBack={onBack} />
+      <div className="flex-1 flex items-start justify-center px-4 pt-10 pb-24">
+        <div className="w-full max-w-lg">
+          <h1 className="text-xl font-medium text-gray-900 mb-1">
+            What roles exist in <span className="text-gray-400">{company.name || "your company"}</span>?
+          </h1>
+          <p className="text-sm text-gray-500 mb-6">Describe what each person does every day. Plain language is fine.</p>
+
+          {roles.map((role, idx) => (
+            <div key={role.id} className="border border-gray-200 rounded-xl p-4 mb-4">
+              <div className="flex gap-2 mb-3">
+                <input
+                  value={role.role_name}
+                  onChange={e => updateName(role.id, e.target.value)}
+                  placeholder={`Role ${idx + 1} (e.g. Accounts executive)`}
+                  className="flex-1 text-sm font-medium text-gray-900 border-none outline-none bg-transparent placeholder-gray-400"
+                />
+                {roles.length > 1 && (
+                  <button onClick={() => deleteRole(role.id)} className="text-gray-300 hover:text-red-400 transition">
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+
+              {role.tasks.map((t, i) => (
+                <div key={i} className="flex items-start gap-2 mb-1.5 group">
+                  <span className="text-gray-300 text-xs mt-0.5">·</span>
+                  <span className="flex-1 text-xs text-gray-600">{t}</span>
+                  <button onClick={() => removeTask(role.id, i)} className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition">
+                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+              ))}
+
+              {role.tasks.length < 8 && (
+                <div className="flex gap-2 mt-2">
+                  <input
+                    value={taskInputs[role.id] || ""}
+                    onChange={e => setTaskInputs(ti => ({ ...ti, [role.id]: e.target.value }))}
+                    onKeyDown={e => e.key === "Enter" && (e.preventDefault(), addTask(role.id))}
+                    placeholder={role.tasks.length === 0 ? "What does this person do each day? (Enter to add)" : "Add task..."}
+                    className="flex-1 text-xs border border-gray-200 rounded-lg px-3 py-2 bg-gray-50 outline-none focus:border-gray-400 placeholder-gray-400 transition"
+                  />
+                  <button onClick={() => addTask(role.id)} className="px-3 py-2 rounded-lg border border-gray-200 text-xs text-gray-500 hover:bg-gray-50 transition">
+                    Add
+                  </button>
+                </div>
+              )}
+
+              <p className="text-xs text-gray-400 mt-2">{role.tasks.length} task{role.tasks.length !== 1 ? "s" : ""}</p>
+            </div>
+          ))}
+
+          {roles.length < 12 && (
+            <button onClick={addRole} className="w-full border border-dashed border-gray-200 rounded-xl py-4 text-sm text-gray-400 hover:border-gray-300 hover:bg-gray-50 transition mb-5 flex items-center justify-center gap-2">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+              Add another role
+            </button>
+          )}
+
+          <div className="border-t border-gray-100 pt-4">
+            <button onClick={analyse} disabled={!valid.length || analysing}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 active:scale-95 transition disabled:opacity-40">
+              {analysing ? (
+                <><svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/></svg>Analysing your organisation...</>
+              ) : <>Analyse my organisation →</>}
+            </button>
+            <p className="text-xs text-gray-400 mt-2">{valid.length} role{valid.length !== 1 ? "s" : ""} ready · results in ~30 seconds</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Screen 3: Exposure map ─────────────────────────────────────────────────
+
+function ResultsScreen({ company, analyses, isPro, onRoleClick, onUpgrade, onBack }: {
+  company: CompanyData; analyses: Analysis[]; isPro: boolean;
+  onRoleClick: (a: Analysis) => void; onUpgrade: () => void; onBack: () => void;
+}) {
+  const high = analyses.filter(a => a.risk_level === "high").length;
+  const watch = analyses.filter(a => a.risk_level === "watch").length;
+  const safe = analyses.filter(a => a.risk_level === "safe").length;
+  const sorted = [...analyses].sort((a, b) => b.exposure_18m - a.exposure_18m);
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      <NavBar title="new horizons" onBack={onBack} />
+      <div className="flex-1 flex items-start justify-center px-4 pt-8 pb-20">
+        <div className="w-full max-w-lg">
+          <h1 className="text-xl font-medium text-gray-900 mb-1">Your organisation's AI exposure map</h1>
+          <p className="text-sm text-gray-500 mb-6">{company.name} · {analyses.length} roles analysed</p>
+
+          <div className="grid grid-cols-3 gap-3 mb-7">
+            {[["High risk", high, "red"], ["Watch", watch, "amber"], ["Future-safe", safe, "green"]].map(([label, val, color]) => (
+              <div key={String(label)} className={`bg-${color}-50 rounded-xl p-4`}>
+                <p className={`text-xs text-${color}-400 mb-1`}>{label}</p>
+                <p className={`text-2xl font-medium text-${color}-${color === "amber" ? "700" : "600"}`}>{val}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-gray-100 mb-5" />
+
+          {sorted.map(a => {
+            const cfg = RISK_CFG[a.risk_level];
+            return (
+              <button key={a.id} onClick={() => onRoleClick(a)}
+                className="w-full text-left border border-gray-100 rounded-xl p-4 mb-3 hover:border-gray-300 hover:bg-gray-50 transition group">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-sm font-medium text-gray-900">{a.role_name}</span>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${cfg.badge}`}>{cfg.label}</span>
+                    <svg className="w-3.5 h-3.5 text-gray-300 group-hover:text-gray-500 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                    </svg>
+                  </div>
+                </div>
+                {[["Today", a.exposure_today, "60"], ["18 months", a.exposure_18m, "100"]].map(([label, val, opacity]) => (
+                  <div key={String(label)} className="flex items-center gap-3 mb-1.5">
+                    <span className="text-xs text-gray-400 w-20 shrink-0">{label}</span>
+                    <div className="flex-1 h-1.5 bg-gray-100 rounded-full">
+                      <div className={`h-1.5 rounded-full ${cfg.bar}`} style={{ width: `${val}%`, opacity: Number(opacity) / 100 }} />
+                    </div>
+                    <span className={`text-xs font-medium w-8 text-right ${cfg.text}`}>{val}%</span>
+                  </div>
+                ))}
+                {!isPro && (
+                  <p className="text-xs text-gray-400 mt-2 pt-2 border-t border-gray-100">
+                    🔒 Full analysis + recommendation — Pro
+                  </p>
+                )}
+              </button>
+            );
+          })}
+
+          {!isPro && (
+            <div className="border border-gray-200 rounded-xl p-5 mt-2 text-center">
+              <p className="text-sm font-medium text-gray-900 mb-1">See exactly what to do about this</p>
+              <p className="text-xs text-gray-500 mb-4">Full breakdown per role — what AI does, what stays human, specific recommendation.</p>
+              <button onClick={onUpgrade} className="px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition">
+                Upgrade to Pro — ₹999/month
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Screen 4: Deep dive ────────────────────────────────────────────────────
+
+function DeepDiveScreen({ analysis, isPro, onBack, onUpgrade }: { analysis: Analysis; isPro: boolean; onBack: () => void; onUpgrade: () => void }) {
+  const cfg = RISK_CFG[analysis.risk_level];
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      <nav className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <button onClick={onBack} className="text-gray-400 hover:text-gray-600 transition">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+            </svg>
+          </button>
+          <span className="text-sm font-medium text-gray-900">new horizons <span className="text-gray-400 font-normal">/ {analysis.role_name.toLowerCase()}</span></span>
+        </div>
+        <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${cfg.badge}`}>{cfg.label}</span>
+      </nav>
+
+      <div className="flex-1 flex items-start justify-center px-4 pt-8 pb-20">
+        <div className="w-full max-w-lg">
+          <h1 className="text-xl font-medium text-gray-900 mb-1">{analysis.role_name}</h1>
+          <p className="text-sm text-gray-500 mb-6">AI exposure analysis</p>
+
+          <div className="border border-gray-100 rounded-xl p-4 mb-5">
+            {[["Today", analysis.exposure_today, 0.6], ["18 months", analysis.exposure_18m, 1]].map(([label, val, op]) => (
+              <div key={String(label)} className="flex items-center gap-3 mb-2 last:mb-0">
+                <span className="text-xs text-gray-400 w-20 shrink-0">{label}</span>
+                <div className="flex-1 h-2 bg-gray-100 rounded-full">
+                  <div className={`h-2 rounded-full ${cfg.bar}`} style={{ width: `${val}%`, opacity: Number(op) }} />
+                </div>
+                <span className={`text-sm font-medium w-8 text-right ${cfg.text}`}>{val}%</span>
+              </div>
+            ))}
+          </div>
+
+          {isPro ? (
+            <>
+              {[
+                { title: "What AI can already do in this role", items: analysis.ai_can_do, color: "text-red-400" },
+                { title: "What stays human — for now", items: analysis.stays_human, color: "text-green-500" },
+              ].map(({ title, items, color }) => (
+                <div key={title} className="bg-gray-50 rounded-xl p-4 mb-3">
+                  <p className={`text-sm font-medium text-gray-900 mb-3`}>{title}</p>
+                  <ul className="space-y-2">
+                    {items.map((item, i) => (
+                      <li key={i} className="flex gap-2 text-sm text-gray-600"><span className="text-gray-300 shrink-0">·</span>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+
+              <div className="border border-gray-200 rounded-xl p-4">
+                <p className="text-sm font-medium text-gray-900 mb-2">Recommended action</p>
+                <p className="text-sm text-gray-600 leading-relaxed">{analysis.recommendation}</p>
+              </div>
+            </>
+          ) : (
+            <div className="border border-gray-200 rounded-xl overflow-hidden">
+              <div className="p-4 select-none" style={{ filter: "blur(5px)", pointerEvents: "none" }}>
+                <div className="bg-gray-50 rounded-xl p-4 mb-3">
+                  <p className="text-sm font-medium mb-2">What AI can already do</p>
+                  {["Invoice matching", "GST compilation", "Payment scheduling"].map(t => (
+                    <p key={t} className="text-sm text-gray-600 mb-1">· {t}</p>
+                  ))}
+                </div>
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-sm font-medium mb-2">What stays human</p>
+                  {["Dispute resolution", "Period-end sign-off", "Auditor relationships"].map(t => (
+                    <p key={t} className="text-sm text-gray-600 mb-1">· {t}</p>
+                  ))}
+                </div>
+              </div>
+              <div className="px-5 py-5 border-t border-gray-100 text-center">
+                <p className="text-sm font-medium text-gray-900 mb-1">Full analysis + recommendation</p>
+                <p className="text-xs text-gray-500 mb-4">Unlock the complete breakdown for every role in your company.</p>
+                <button onClick={onUpgrade} className="px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition">
+                  Upgrade to Pro — ₹999/month
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main App ───────────────────────────────────────────────────────────────
+
+export default function App() {
+  const [screen, setScreen] = useState<Screen>("onboard");
+  const [company, setCompany] = useState<CompanyData | null>(null);
+  const [analyses, setAnalyses] = useState<Analysis[]>([]);
+  const [activeRole, setActiveRole] = useState<Analysis | null>(null);
+  const [isPro, setIsPro] = useState(false);
+
+  function handleOnboard(data: CompanyData) {
+    setCompany(data);
+    setScreen("roles");
+  }
+
+  function handleRoles(roles: Role[]) {
+    const generated = roles.map((r, i) => generateAnalysis(r, i));
+    setAnalyses(generated);
+    setScreen("results");
+  }
+
+  function handleRoleClick(a: Analysis) {
+    setActiveRole(a);
+    setScreen("deepdive");
+  }
+
+  function handleUpgrade() {
+    setIsPro(true);
+    alert("Razorpay payment flow would open here. For this demo, Pro has been activated.");
+  }
+
+  return (
+    <div className="font-sans antialiased">
+      {screen === "onboard" && (
+        <OnboardScreen onDone={handleOnboard} />
+      )}
+      {screen === "roles" && company && (
+        <RoleMapScreen company={company} onDone={handleRoles} onBack={() => setScreen("onboard")} />
+      )}
+      {screen === "results" && company && (
+        <ResultsScreen
+          company={company}
+          analyses={analyses}
+          isPro={isPro}
+          onRoleClick={handleRoleClick}
+          onUpgrade={handleUpgrade}
+          onBack={() => setScreen("roles")}
+        />
+      )}
+      {screen === "deepdive" && activeRole && (
+        <DeepDiveScreen
+          analysis={activeRole}
+          isPro={isPro}
+          onBack={() => setScreen("results")}
+          onUpgrade={handleUpgrade}
+        />
+      )}
+    </div>
+  );
+}
